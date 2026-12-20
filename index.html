@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <title>Othello (Reversi)</title>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #14171a;
+      color: #f1f5f9;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+    .hud {
+      width: 448px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 15px;
+      font-weight: 600;
+    }
+    .board {
+      display: grid;
+      grid-template-columns: repeat(8, 56px);
+      grid-template-rows: repeat(8, 56px);
+      background: #111;
+      border: 4px solid #2c3539;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+    }
+    .cell {
+      width: 56px;
+      height: 56px;
+      background: #1d6f42;
+      border: 1px solid #144d2d;
+      display: grid;
+      place-items: center;
+      position: relative;
+      cursor: pointer;
+      box-sizing: border-box;
+    }
+    .cell:hover { background: #23824d; }
+    .disc {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      box-shadow: inset -3px -3px 6px rgba(0,0,0,0.35), 0 2px 4px rgba(0,0,0,0.4);
+      transition: transform 0.15s ease;
+    }
+    .black { background: radial-gradient(circle at 35% 30%, #555, #111 70%); }
+    .white { background: radial-gradient(circle at 35% 30%, #fff, #cbd5e1 80%); }
+    .hint {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.32);
+      pointer-events: none;
+    }
+    .status {
+      font-size: 14px;
+      color: #cbd5e1;
+      min-height: 20px;
+    }
+    button {
+      padding: 8px 16px;
+      border: none;
+      border-radius: 6px;
+      background: #334155;
+      color: #f8fafc;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #475569; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hud">
+      <span>● 흑(나): <span id="bScore">2</span></span>
+      <span>○ 백(AI): <span id="wScore">2</span></span>
+      <button id="resetBtn">다시 시작</button>
+    </div>
+    <div class="board" id="board"></div>
+    <div class="status" id="status">당신(흑)의 차례입니다.</div>
+  </div>
+
+  <script>
+    const SIZE = 8;
+    const BLACK = 1, WHITE = 2;
+    const DIRS = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+    const WEIGHTS = [
+      [100,-20,10,5,5,10,-20,100],
+      [-20,-50,-2,-2,-2,-2,-50,-20],
+      [10,-2,1,1,1,1,-2,10],
+      [5,-2,1,0,0,1,-2,5],
+      [5,-2,1,0,0,1,-2,5],
+      [10,-2,1,1,1,1,-2,10],
+      [-20,-50,-2,-2,-2,-2,-50,-20],
+      [100,-20,10,5,5,10,-20,100]
+    ];
+
+    let board = [], turn = BLACK, gameOver = false;
+    const boardEl = document.getElementById("board");
+    const statusEl = document.getElementById("status");
+    const bScoreEl = document.getElementById("bScore");
+    const wScoreEl = document.getElementById("wScore");
+
+    function init() {
+      board = Array.from({ length: SIZE }, () => Array(SIZE).fill(0));
+      board[3][3] = WHITE; board[3][4] = BLACK;
+      board[4][3] = BLACK; board[4][4] = WHITE;
+      turn = BLACK;
+      gameOver = false;
+      render();
+      statusEl.textContent = "당신(흑)의 차례입니다.";
+    }
+
+    function getFlips(r, c, color) {
+      if (board[r][c] !== 0) return [];
+      const opp = color === BLACK ? WHITE : BLACK;
+      const flips = [];
+      for (const [dr, dc] of DIRS) {
+        let nr = r + dr, nc = c + dc;
+        const line = [];
+        while (nr >= 0 && nr < SIZE && nc >= 0 && nc < SIZE && board[nr][nc] === opp) {
+          line.push([nr, nc]);
+          nr += dr; nc += dc;
+        }
+        if (line.length && nr >= 0 && nr < SIZE && nc >= 0 && nc < SIZE && board[nr][nc] === color) {
+          flips.push(...line);
+        }
+      }
+      return flips;
+    }
+
+    function getValidMoves(color) {
+      const moves = [];
+      for (let r = 0; r < SIZE; r++) {
+        for (let c = 0; c < SIZE; c++) {
+          const flips = getFlips(r, c, color);
+          if (flips.length) moves.push({ r, c, flips });
+        }
+      }
+      return moves;
+    }
+
+    function countDiscs() {
+      let b = 0, w = 0;
+      for (let r = 0; r < SIZE; r++) {
+        for (let c = 0; c < SIZE; c++) {
+          if (board[r][c] === BLACK) b++;
+          else if (board[r][c] === WHITE) w++;
+        }
+      }
+      return { b, w };
+    }
+
+    function applyMove(r, c, color, flips) {
+      board[r][c] = color;
+      for (const [fr, fc] of flips) board[fr][fc] = color;
+    }
+
+    function checkTurn() {
+      const { b, w } = countDiscs();
+      bScoreEl.textContent = b;
+      wScoreEl.textContent = w;
+
+      const curMoves = getValidMoves(turn);
+      if (curMoves.length) {
+        statusEl.textContent = turn === BLACK ? "당신(흑)의 차례입니다." : "AI(백) 생각 중...";
+        if (turn === WHITE) setTimeout(aiMove, 450);
+        return;
+      }
+
+      const opp = turn === BLACK ? WHITE : BLACK;
+      if (getValidMoves(opp).length) {
+        statusEl.textContent = turn === BLACK ? "둘 곳이 없어 패스! AI(백) 차례." : "AI가 패스했습니다. 당신(흑) 차례!";
+        turn = opp;
+        render();
+        if (turn === WHITE) setTimeout(aiMove, 600);
+        return;
+      }
+
+      gameOver = true;
+      if (b > w) statusEl.textContent = `게임 종료! 흑 승리 (${b} : ${w})`;
+      else if (w > b) statusEl.textContent = `게임 종료! AI(백) 승리 (${b} : ${w})`;
+      else statusEl.textContent = `게임 종료! 무승부 (${b} : ${w})`;
+    }
+
+    function aiMove() {
+      if (gameOver || turn !== WHITE) return;
+      const moves = getValidMoves(WHITE);
+      if (!moves.length) { checkTurn(); return; }
+      moves.sort((a, b) => (WEIGHTS[b.r][b.c] + b.flips.length * 2) - (WEIGHTS[a.r][a.c] + a.flips.length * 2));
+      const best = moves[0];
+      applyMove(best.r, best.c, WHITE, best.flips);
+      turn = BLACK;
+      render();
+      checkTurn();
+    }
+
+    function render() {
+      const validSet = new Set(turn === BLACK && !gameOver ? getValidMoves(BLACK).map(m => `${m.r},${m.c}`) : []);
+      boardEl.innerHTML = "";
+      for (let r = 0; r < SIZE; r++) {
+        for (let c = 0; c < SIZE; c++) {
+          const cell = document.createElement("div");
+          cell.className = "cell";
+          const val = board[r][c];
+          if (val === BLACK || val === WHITE) {
+            const d = document.createElement("div");
+            d.className = `disc ${val === BLACK ? "black" : "white"}`;
+            cell.appendChild(d);
+          } else if (validSet.has(`${r},${c}`)) {
+            const h = document.createElement("div");
+            h.className = "hint";
+            cell.appendChild(h);
+            cell.onclick = () => {
+              if (gameOver || turn !== BLACK) return;
+              const flips = getFlips(r, c, BLACK);
+              if (!flips.length) return;
+              applyMove(r, c, BLACK, flips);
+              turn = WHITE;
+              render();
+              checkTurn();
+            };
+          }
+          boardEl.appendChild(cell);
+        }
+      }
+      const { b, w } = countDiscs();
+      bScoreEl.textContent = b;
+      wScoreEl.textContent = w;
+    }
+
+    document.getElementById("resetBtn").onclick = init;
+    init();
+  </script>
+</body>
+</html>
